@@ -1,6 +1,6 @@
 /* Cache the app and OCR engine so it works offline after the first load.
-   Contacts are NOT stored here — they live in the phone's localStorage. */
-const CACHE = "summit-cards-v1";
+   Contacts live in localStorage; card photos live in IndexedDB — not in this cache. */
+const CACHE = "summit-cards-v2";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -11,12 +11,16 @@ const PRECACHE = [
   "./js/messages.js",
   "./js/store.js",
   "./js/ocr.js",
+  "./js/photos.js",
+  "./js/export-files.js",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/apple-touch-icon.png",
   "./vendor/tesseract/tesseract.min.js",
   "./vendor/tesseract/worker.min.js",
   "./vendor/tessdata/eng.traineddata.gz",
+  "./vendor/exceljs/exceljs.min.js",
+  "./vendor/jszip/jszip.min.js",
 ];
 
 self.addEventListener("install", (event) => {

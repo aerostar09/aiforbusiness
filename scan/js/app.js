@@ -6,6 +6,11 @@ import {
 } from "./messages.js";
 import { load, save, findDuplicate, exportJson, parseBackup, emptyData } from "./store.js";
 import { startOcrLoad, scanImage, onProgress } from "./ocr.js";
+import {
+  compressCardPhoto, savePhotoRecord, getPhotoMap, getPhotoRecord, deletePhoto,
+  keepOnlyPhotos, requestPersistentStorage, storageInfo, formatBytes, thumbBlob, photoBlob,
+} from "./photos.js";
+import { buildXlsx, buildPhotosZip } from "./export-files.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -19,6 +24,8 @@ let filterDemos = [];
 let pendingOnly = false;
 let toastTimer = 0;
 let editingId = null;
+let listGen = 0;
+const thumbUrls = new Map(); // contact id -> object URL
 
 function persist() { save(data); }
 
@@ -28,7 +35,7 @@ function toast(msg) {
   t.textContent = msg;
   t.classList.remove("hidden");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.add("hidden"), 2500);
+  toastTimer = setTimeout(() => t.classList.add("hidden"), 2800);
 }
 
 function esc(s) {
@@ -39,7 +46,19 @@ function revokePreview() {
   if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
 }
 
-/* ---------------- OCR warmup + SW ---------------- */
+function revokeThumb(id) {
+  const u = thumbUrls.get(id);
+  if (u) { URL.revokeObjectURL(u); thumbUrls.delete(id); }
+}
+
+function urlForThumb(id, rec) {
+  const blob = thumbBlob(rec);
+  if (!blob) return "";
+  if (!thumbUrls.has(id)) thumbUrls.set(id, URL.createObjectURL(blob));
+  return thumbUrls.get(id);
+}
+
+/* ---------------- OCR warmup + SW + persist ---------------- */
 onProgress((m) => {
   const el = $("#ocrStatus");
   if (!el) return;
@@ -56,7 +75,7 @@ startOcrLoad()
   .then(() => {
     const el = $("#ocrStatus");
     el.className = "ocr-status ready";
-    el.textContent = "OCR ready on this phone · photos are not saved";
+    el.textContent = "OCR ready on this phone · photos stay on this phone";
   })
   .catch((e) => {
     const el = $("#ocrStatus");
@@ -68,6 +87,8 @@ startOcrLoad()
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
 }
+
+requestPersistentStorage().catch(() => {});
 
 /* ---------------- banners ---------------- */
 function refreshBanners() {
@@ -110,7 +131,7 @@ function renderScan() {
   const root = $("#view-scan");
   const c = draft && draft.card;
   root.innerHTML = `
-    <p class="privacy">Card photo is read on this phone and then discarded. Nothing is uploaded.</p>
+    <p class="privacy">Card photo is read and saved on this phone only. Nothing is uploaded.</p>
     <div class="btn primary scan-btn" style="position:relative">
       📷 Scan card (opens camera)
       <input id="camInput" type="file" accept="image/*" capture="environment" aria-label="Scan card">
@@ -127,7 +148,7 @@ function renderScan() {
   $("#galInput").addEventListener("change", (e) => onFile(e.target.files && e.target.files[0]));
   $("#manualBtn").addEventListener("click", () => {
     revokePreview();
-    draft = { card: parseCard([]), previewUrl: null };
+    draft = { card: parseCard([]), previewUrl: null, file: null };
     paintForm();
   });
   if (c) paintForm();
@@ -137,20 +158,19 @@ async function onFile(file) {
   if (!file) return;
   revokePreview();
   previewUrl = URL.createObjectURL(file);
-  draft = { card: parseCard([]), previewUrl, pending: true };
+  draft = { card: parseCard([]), previewUrl, file, pending: true };
   paintForm();
   try {
     const { card, confidence } = await scanImage(file);
     card._confidence = confidence;
-    draft = { card, previewUrl };
+    draft = { card, previewUrl, file };
     paintForm();
   } catch (err) {
-    draft = { card: Object.assign(parseCard([]), { warnings: ["Could not read this photo – type the details."] }), previewUrl };
+    draft = { card: Object.assign(parseCard([]), { warnings: ["Could not read this photo – type the details."] }), previewUrl, file };
     paintForm();
     toast("Reading failed. Type the details.");
     console.error(err);
   } finally {
-    // drop the file input value so the same photo can be re-selected
     const cam = $("#camInput"), gal = $("#galInput");
     if (cam) cam.value = "";
     if (gal) gal.value = "";
@@ -163,7 +183,8 @@ function paintForm() {
   const c = draft.card;
   const busy = draft.pending;
   holder.innerHTML = `
-    ${draft.previewUrl ? `<img class="preview" alt="Card preview (not saved)" src="${draft.previewUrl}">` : ""}
+    ${draft.previewUrl ? `<img class="preview" alt="Card preview (will be saved on this phone)" src="${draft.previewUrl}">` : ""}
+    ${draft.previewUrl ? `<p class="muted">This photo will be saved on this phone only.</p>` : ""}
     ${busy ? `<p class="muted">Reading the card on this phone…</p>` : ""}
     ${(c.warnings || []).map((w) => `<div class="warn">${esc(w)}</div>`).join("")}
     ${c._confidence ? `<p class="muted">OCR confidence ${Math.round(c._confidence)}% — please check the fields.</p>` : ""}
@@ -201,24 +222,6 @@ function field(label, id, value, area = false) {
   return `<label class="field">${esc(label)}<input id="${id}" value="${esc(value)}"></label>`;
 }
 
-function readForm(prefix = "f") {
-  const phoneRaw = $(`#${prefix}-phone`).value;
-  const [e164, isMob] = normalizePhone(phoneRaw);
-  return {
-    name: $("#f-name") ? $("#f-name").value.trim() : $(`#${prefix}-name`).value.trim(),
-    role: $(`#${prefix === "f" ? "f" : prefix}-role`).value.trim(),
-    company: $(`#${prefix}-company`).value.trim(),
-    phone: e164,
-    phoneRaw,
-    isMob,
-    phone2: $(`#${prefix}-phone2`) ? $(`#${prefix}-phone2`).value.trim() : "",
-    email: $(`#${prefix}-email`).value.trim().toLowerCase(),
-    website: $(`#${prefix}-website`).value.trim(),
-    demos: $$(".chip.on, .chip-edit.on").map((b) => b.dataset.demo),
-    notes: $(`#${prefix}-notes`).value.trim(),
-  };
-}
-
 function showDup() {
   const box = $("#dupWarn");
   if (!box) return;
@@ -229,7 +232,7 @@ function showDup() {
   else box.innerHTML = "";
 }
 
-function saveDraft() {
+async function saveDraft() {
   const f = {
     name: $("#f-name").value.trim(),
     role: $("#f-role").value.trim(),
@@ -251,21 +254,38 @@ function saveDraft() {
   }
   const [_, isMob] = normalizePhone($("#f-phone").value);
   if (f.phone && !isMob) toast("This looks like a landline – WhatsApp may not work.");
+  const btn = $("#saveBtn");
+  if (btn) btn.disabled = true;
+  const id = newId();
+  const file = draft && draft.file;
   data.contacts.unshift({
-    id: newId(),
+    id,
     saved_at: nowIst(),
     ...f,
     followed_up: false,
   });
   persist();
+  let photoOk = !file;
+  if (file) {
+    try {
+      const rec = await compressCardPhoto(file);
+      await savePhotoRecord(id, rec);
+      photoOk = true;
+    } catch (err) {
+      console.error(err);
+      photoOk = false;
+    }
+  }
+  requestPersistentStorage().catch(() => {});
   draft = null;
   revokePreview();
-  toast(`Saved ${f.name || "contact"} ✅`);
+  toast(photoOk ? `Saved ${f.name || "contact"} ✅ photo kept on this phone` : `Saved ${f.name || "contact"} — photo could not be stored`);
   renderScan();
 }
 
 /* ---------------- LIST ---------------- */
-function renderList() {
+async function renderList() {
+  const gen = ++listGen;
   const root = $("#view-list");
   const list = data.contacts.filter((c) => {
     const hay = [c.name, c.company, c.role, c.notes, c.email, c.phone].join(" ").toLowerCase();
@@ -298,22 +318,40 @@ function renderList() {
   }));
   $("#pendingOnly").addEventListener("change", (e) => { pendingOnly = e.target.checked; renderList(); });
 
+  let photoMap = new Map();
+  try { photoMap = await getPhotoMap(list.map((c) => c.id)); } catch (err) { console.error(err); }
+  if (gen !== listGen) return;
+
+  const keep = new Set(list.map((c) => c.id));
+  for (const id of [...thumbUrls.keys()]) {
+    if (!keep.has(id)) revokeThumb(id);
+  }
+
   const box = $("#cards");
-  for (const c of list) box.appendChild(contactCard(c, template, link, subject));
+  if (!box) return;
+  for (const c of list) box.appendChild(contactCard(c, template, link, subject, photoMap.get(c.id)));
 }
 
-function contactCard(c, template, link, subject) {
+function contactCard(c, template, link, subject, rec) {
   const el = document.createElement("article");
   el.className = "card";
+  el.dataset.id = c.id;
+  if (rec) el.dataset.hasPhoto = "1";
   const msg = renderMsg(template, c, link);
   const wa = c.phone ? whatsappUrl(c.phone, msg) : "";
   const em = c.email ? mailtoUrl(c.email, subject, msg) : "";
+  const thumb = rec ? urlForThumb(c.id, rec) : "";
   el.innerHTML = `
-    <h3>${c.followed_up ? "✅ " : ""}${esc(c.name || "(no name)")} · ${esc(c.company || "")}</h3>
-    <div class="meta">${esc(c.role || "")}
+    <div class="card-head">
+      ${thumb ? `<button type="button" class="thumb-btn" aria-label="Open saved card photo"><img class="contact-thumb" alt="Saved card photo" src="${thumb}"></button>` : `<div class="contact-thumb placeholder" aria-hidden="true"></div>`}
+      <div>
+        <h3>${c.followed_up ? "✅ " : ""}${esc(c.name || "(no name)")} · ${esc(c.company || "")}</h3>
+        <div class="meta">${esc(c.role || "")}
 📞 ${esc(formatPhoneDisplay(c.phone) || "–")}
 ✉️ ${esc(c.email || "–")}
 🌐 ${esc(c.website || "–")}</div>
+      </div>
+    </div>
     ${(c.demos || []).map((d) => `<span class="tag">${esc(d)}</span>`).join("")}
     ${c.notes ? `<p class="muted">📝 ${esc(c.notes)}</p>` : ""}
     <label class="field">Message (edit before sending)<textarea class="msg">${esc(msg)}</textarea></label>
@@ -345,15 +383,63 @@ function contactCard(c, template, link, subject) {
     persist();
     renderList();
   });
-  $(".del", el).addEventListener("click", () => {
-    if (!confirm(`Delete ${c.name || "this contact"}? This cannot be undone.`)) return;
+  const thumbBtn = $(".thumb-btn", el);
+  if (thumbBtn) {
+    thumbBtn.addEventListener("click", () => openPhotoViewer(c.id, c.name || "card photo"));
+  }
+  $(".del", el).addEventListener("click", async () => {
+    if (!confirm(`Delete ${c.name || "this contact"}? This also deletes the saved photo and cannot be undone.`)) return;
     data.contacts = data.contacts.filter((x) => x.id !== c.id);
     persist();
+    try { await deletePhoto(c.id); } catch (err) { console.error(err); }
+    revokeThumb(c.id);
     toast("Deleted");
     renderList();
   });
   $(".edit", el).addEventListener("click", () => openEdit(el, c));
   return el;
+}
+
+function openPhotoViewer(id, label) {
+  let overlay = $("#photoViewer");
+  if (!overlay) {
+    overlay = document.createElement("div");
+    overlay.id = "photoViewer";
+    overlay.className = "photo-viewer hidden";
+    overlay.innerHTML = `
+      <div class="photo-viewer-inner">
+        <button type="button" class="btn ghost small photo-close">Close</button>
+        <img class="photo-full" alt="">
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    const close = () => {
+      overlay.classList.add("hidden");
+      const img = $(".photo-full", overlay);
+      if (img && img.dataset.url) {
+        URL.revokeObjectURL(img.dataset.url);
+        img.dataset.url = "";
+        img.removeAttribute("src");
+      }
+    };
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+    $(".photo-close", overlay).addEventListener("click", close);
+  }
+  const img = $(".photo-full", overlay);
+  if (img.dataset.url) { URL.revokeObjectURL(img.dataset.url); img.dataset.url = ""; }
+  img.alt = label;
+  overlay.classList.remove("hidden");
+  getPhotoRecord(id).then((rec) => {
+    const blob = photoBlob(rec) || thumbBlob(rec);
+    if (!blob) { toast("No photo saved for this contact"); overlay.classList.add("hidden"); return; }
+    const url = URL.createObjectURL(blob);
+    img.dataset.url = url;
+    img.src = url;
+  }).catch((err) => {
+    console.error(err);
+    toast("Could not open the photo");
+    overlay.classList.add("hidden");
+  });
 }
 
 function openEdit(cardEl, c) {
@@ -398,21 +484,29 @@ function openEdit(cardEl, c) {
 }
 
 /* ---------------- EXPORT ---------------- */
-function renderExport() {
+async function renderExport() {
   const root = $("#view-export");
   const s = data.settings;
   const tname = s.templateName || "English";
   const ttext = (s.templates && s.templates[tname]) || TEMPLATES[tname];
   root.innerHTML = `
-    <p class="privacy">Everything stays on this phone. If you clear the browser data, contacts are gone — export often.</p>
-    <button type="button" class="btn primary" id="dlCsv">⬇️ Download all contacts (CSV)</button>
+    <p class="privacy">Everything stays on this phone. If you clear the browser data, contacts and photos are gone — export often.</p>
+    <button type="button" class="btn primary" id="dlXlsx">⬇️ Excel (.xlsx) with photos</button>
     <div class="row" style="margin-top:8px">
-      <button type="button" class="btn ghost" id="dlJson">JSON backup</button>
-      <label class="btn ghost" style="position:relative">Restore backup
+      <button type="button" class="btn ghost" id="dlZip">Photos ZIP</button>
+      <button type="button" class="btn ghost" id="dlCsv">CSV (no photos)</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button type="button" class="btn ghost" id="dlJson">JSON backup (no photos)</button>
+      <label class="btn ghost" style="position:relative">Restore JSON
         <input id="restore" type="file" accept="application/json,.json" style="position:absolute;inset:0;opacity:0">
       </label>
     </div>
-    <p class="muted">Last CSV/JSON export: ${esc(s.lastExportDate || "never")}. ${data.contacts.length} contacts on this phone.</p>
+    <p class="muted">Last export: ${esc(s.lastExportDate || "never")}. ${data.contacts.length} contacts on this phone. JSON does not include card photos — use Excel or Photos ZIP to keep them.</p>
+    <div id="storageBox" class="storage">
+      <p id="storageLine">Checking storage…</p>
+      <p id="storageWarn" class="warn hidden">Storage is almost full. Export Excel or Photos ZIP now, or the browser may delete this data.</p>
+    </div>
     <hr>
     <h2>Message template</h2>
     <div class="chips" id="tplChips">
@@ -444,12 +538,14 @@ function renderExport() {
     persist();
     toast("Template saved");
   });
+  $("#dlXlsx").addEventListener("click", () => exportXlsx());
+  $("#dlZip").addEventListener("click", () => exportZip());
   $("#dlCsv").addEventListener("click", () => {
-    downloadFile(toCsv(data.contacts), `summit_contacts_${todayIst()}.csv`, "text/csv;charset=utf-8");
+    downloadBlob(new Blob([toCsv(data.contacts)], { type: "text/csv;charset=utf-8" }), `summit_contacts_${todayIst()}.csv`);
     markExported();
   });
   $("#dlJson").addEventListener("click", () => {
-    downloadFile(exportJson(data), `summit_contacts_backup_${todayIst()}.json`, "application/json");
+    downloadBlob(new Blob([exportJson(data)], { type: "application/json" }), `summit_contacts_backup_${todayIst()}.json`);
     markExported();
   });
   $("#restore").addEventListener("change", async (e) => {
@@ -458,15 +554,67 @@ function renderExport() {
     if (!file) return;
     try {
       const next = parseBackup(await file.text());
-      if (!confirm(`Restore ${next.contacts.length} contacts from this backup? This replaces what is on the phone now.`)) return;
+      if (!confirm(`Restore ${next.contacts.length} contacts from this backup? This replaces the contacts on the phone now. JSON has no photos; a photo stays only if that same contact was already saved on this phone.`)) return;
       data = next;
       persist();
+      try { await keepOnlyPhotos(data.contacts.map((c) => c.id)); } catch (err) { console.error(err); }
       toast("Backup restored");
       renderExport();
     } catch (err) {
       toast(err.message || "Could not read that file");
     }
   });
+  paintStorage();
+}
+
+async function paintStorage() {
+  const line = $("#storageLine");
+  const warn = $("#storageWarn");
+  if (!line) return;
+  try {
+    const info = await storageInfo();
+    if ($("#storageLine") !== line) return;
+    const used = info.quota > 0
+      ? `${formatBytes(info.usage)} used of about ${formatBytes(info.quota)}`
+      : `${formatBytes(info.photosBytes)} of card photos`;
+    const persistBit = info.persisted === true
+      ? "Browser will try to keep this data."
+      : info.persisted === false
+        ? "Browser may clear this if the phone is short on space — export daily."
+        : "Export daily so you have a copy off this phone.";
+    line.textContent = `Storage: ${used}. Photos: ${formatBytes(info.photosBytes)}. ${persistBit}`;
+    warn.classList.toggle("hidden", !info.nearLimit);
+  } catch (err) {
+    console.error(err);
+    line.textContent = "Could not read storage use. Export daily so you have a copy off this phone.";
+  }
+}
+
+async function exportXlsx() {
+  try {
+    toast("Building Excel…");
+    const photoMap = await getPhotoMap(data.contacts.map((c) => c.id));
+    const blob = await buildXlsx(data.contacts, photoMap);
+    downloadBlob(blob, `summit_contacts_${todayIst()}.xlsx`);
+    markExported();
+  } catch (err) {
+    console.error(err);
+    toast(err.message || "Could not build the Excel file");
+  }
+}
+
+async function exportZip() {
+  try {
+    toast("Building ZIP…");
+    const photoMap = await getPhotoMap(data.contacts.map((c) => c.id));
+    const { blob, photoCount } = await buildPhotosZip(data.contacts, photoMap);
+    downloadBlob(blob, `summit_photos_${todayIst()}.zip`);
+    markExported();
+    toast(`Downloaded ZIP — ${photoCount} photos`);
+  } catch (err) {
+    console.error(err);
+    toast(err.message || "Could not build the ZIP file");
+  }
 }
 
 function markExported() {
@@ -474,17 +622,17 @@ function markExported() {
   persist();
   sessionStorage.removeItem("hideExportBanner");
   refreshBanners();
-  toast("Downloaded — keep a copy");
+  toast("Downloaded — keep a copy off this phone");
 }
 
-function downloadFile(text, name, type) {
-  const blob = new Blob([text], { type });
+function downloadBlob(blob, name) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = name;
+  a.rel = "noopener";
   document.body.appendChild(a);
   a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
 }
 
 showTab("scan");

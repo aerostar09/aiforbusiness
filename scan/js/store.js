@@ -1,4 +1,4 @@
-/** Contacts live only on this phone (localStorage). Photos are never written. */
+/** Contact fields live in localStorage on this phone. Card photos are in IndexedDB (see photos.js). */
 import { TEMPLATES, DEFAULT_LINK, DEFAULT_SUBJECT } from "./messages.js";
 
 const KEY = "am-summit-cards-v1";

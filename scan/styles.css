@@ -104,3 +104,24 @@ details.raw pre { white-space: pre-wrap; background: #f3efe8; padding: 8px; bord
 .edit-panel { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 8px; }
 h2 { font-size: 1.05rem; margin: 16px 0 8px; }
 hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
+
+.card-head { display: flex; gap: 10px; align-items: flex-start; }
+.card-head h3 { margin: 0 0 4px; font-size: 1.05rem; }
+.card-head > div { min-width: 0; flex: 1; }
+.thumb-btn { padding: 0; border: 0; background: none; border-radius: 8px; flex-shrink: 0; }
+.contact-thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; background: #eee; display: block; }
+.contact-thumb.placeholder { width: 0; height: 0; overflow: hidden; }
+
+.storage { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin: 12px 0; font-size: 0.85rem; color: var(--muted); }
+.storage p { margin: 0 0 6px; }
+.storage p:last-child { margin: 0; }
+
+.photo-viewer {
+  position: fixed; inset: 0; z-index: 40;
+  background: rgba(20, 16, 12, 0.82);
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px; padding-bottom: calc(16px + var(--nav-h));
+}
+.photo-viewer-inner { width: min(100%, 640px); display: flex; flex-direction: column; gap: 10px; }
+.photo-full { width: 100%; max-height: calc(100dvh - 160px); object-fit: contain; background: #111; border-radius: 12px; }
+.photo-close { align-self: flex-end; width: auto; }
