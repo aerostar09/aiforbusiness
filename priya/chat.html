@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chat booking (Demo) · Priya by AM∞</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#075e54">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/priya.css"></head>
+<body>
+<div class="sample" data-sample>SAMPLE / DEMO DATA</div>
+<header class="top">
+  <a class="logo" href="index.html">Priya <span>by AM<span class="inf">∞</span></span></a>
+  <nav class="tabs">
+    <a href="index.html">Home</a>
+    <a href="voice.html">Voice</a>
+    <a class="on" href="chat.html">Chat</a>
+    <a href="owner.html">Owner</a>
+  </nav>
+</header>
+<main>
+  <p class="small mute">Priya by AM<span class="inf">∞</span> · Voice powered by Sarvam</p>
+  <h1>WhatsApp-style chat <span class="pill st-new">(Demo)</span></h1>
+  <p>Text-only booking for <b>Sneha Maternity &amp; Women's Clinic (Demo)</b>. Type Telugu, Tenglish or English. Try a booking, a missed-call callback, emergency words, or a medicine question. No WhatsApp account and no Meta connection — this stays in your browser.</p>
+  <div class="wa-app" id="wa">
+    <div class="wa-top">
+      <div class="av">P</div>
+      <div>
+        <h1>Priya · AI Front Desk (Demo)</h1>
+        <div class="sub">Sneha Maternity (Demo) · after hours</div>
+      </div>
+    </div>
+    <div class="chip-row" id="suggest"></div>
+    <div class="wa-thread" id="thread" aria-live="polite"></div>
+    <form class="wa-compose" id="form">
+      <input id="cin" type="text" enterkeyhint="send" autocomplete="off" placeholder="Message" aria-label="Message">
+      <button type="submit" aria-label="Send">➤</button>
+    </form>
+  </div>
+  <p style="margin-top:12px"><button type="button" class="btn alt sm" id="creset">Start again</button></p>
+</main>
+<footer>
+  <b>Priya by AM<span class="inf">∞</span></b>. Sample data only. Priya books visits and takes messages; it is not a medical device and gives no medical advice. Voice powered by Sarvam.
+</footer>
+<script src="assets/priya-engine.js"></script>
+<script src="assets/chat.js"></script>
+</body></html>

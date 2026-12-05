@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Voice demo (Demo) · Priya by AM∞</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#8a2d5c">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/priya.css"></head>
+<body>
+<div class="sample" data-sample>SAMPLE / DEMO DATA</div>
+<header class="top">
+  <a class="logo" href="index.html">Priya <span>by AM<span class="inf">∞</span></span></a>
+  <nav class="tabs">
+    <a href="index.html">Home</a>
+    <a class="on" href="voice.html">Voice</a>
+    <a href="chat.html">Chat</a>
+    <a href="owner.html">Owner</a>
+  </nav>
+</header>
+<main>
+  <p class="small mute">Priya by AM<span class="inf">∞</span> · Voice powered by Sarvam</p>
+  <h1>Voice demo <span class="pill st-new">(Demo)</span></h1>
+  <p>This page uses <b>recorded Sarvam voices</b> already on the site, plus a scripted try-it flow. It does <b>not</b> place a live paid call and does not use an API key.</p>
+  <div class="notice">Tap a chip if the microphone is unavailable (common on some phones). Replies in the try-it flow use the same front-desk rules as the chat demo. Browser speech, when you turn it on, is the phone's own voice — not the recorded Sarvam samples.</div>
+
+  <h2>Try a scripted call</h2>
+  <p class="small mute">Sneha Maternity &amp; Women's Clinic (Demo), Kothapet. After-hours. Start in Telugu, Hindi or English.</p>
+  <div class="voice-wrap">
+    <div class="voice-stage">
+      <div class="small">Priya · AI receptionist (Demo)</div>
+      <div id="orb" class="orb" aria-hidden="true"></div>
+      <p id="vstatus">Choose a language, then speak, type, or tap a chip.</p>
+      <div class="row" style="justify-content:center">
+        <button class="chip on" data-lang="te" type="button">Telugu</button>
+        <button class="chip" data-lang="hi" type="button">Hindi</button>
+        <button class="chip" data-lang="en" type="button">English</button>
+      </div>
+    </div>
+    <div class="chip-row" id="suggest"></div>
+    <div class="voice-log chat" id="vlog"></div>
+    <div class="wa-compose">
+      <input id="vin" type="text" enterkeyhint="send" autocomplete="off" placeholder="Type, or tap the mic">
+      <button type="button" class="mic" id="mic" title="Listen" aria-label="Listen">mic</button>
+      <button type="button" class="btn sm" id="vsend">Send</button>
+    </div>
+    <label class="small mute" style="display:block;margin:8px 0 0">
+      <input type="checkbox" id="speakon"> Speak replies with the browser voice (Demo)
+    </label>
+    <p class="small mute" id="micnote"></p>
+    <p><button type="button" class="btn alt sm" id="vreset">Start again</button></p>
+  </div>
+
+  <p class="small"><a href="#listen">Or listen to recorded Sarvam calls</a></p>
+  <h2 id="listen">Listen to recorded calls</h2>
+  <p class="small mute">Earlier Sarvam renders with fictional demo clinics. Same safety rules: emergency → 108, no medical advice.</p>
+  <div id="recorded"></div>
+
+  </main>
+<footer>
+  <b>Priya by AM<span class="inf">∞</span></b>. Sample data only. Not a medical device. Voice powered by Sarvam.
+</footer>
+<script src="data/demo-data.js"></script>
+<script src="assets/common.js"></script>
+<script src="assets/priya-engine.js"></script>
+<script src="assets/demo.js"></script>
+<script src="assets/voice.js"></script>
+</body></html>
