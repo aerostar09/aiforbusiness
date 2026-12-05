@@ -1,0 +1,4 @@
+This folder vendors tesseract.js 7.0.0 and tesseract.js-core 7.0.0
+(Apache License 2.0, https://github.com/naptha/tesseract.js)
+and the English fast tessdata model from https://github.com/naptha/tessdata
+(Apache License 2.0). Used only in the browser; card photos are not uploaded.
