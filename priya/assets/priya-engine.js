@@ -17,8 +17,11 @@
     examples: "pregnancy check-up, scan, gynaec consultation"
   };
 
-  // Sample free slots during the summit week (fictional calendar).
-  const SLOTS = ["2026-12-08T10:00", "2026-12-08T10:30", "2026-12-08T11:00"];
+  // Fictional sample slots, computed from the visitor's current date in Asia/Kolkata.
+  const IST = "Asia/Kolkata";
+  const SLOT_CUTOFF_HOUR = 16; // before 4 PM IST: later slots today; otherwise next open day
+  const DEFAULT_NEXT_TIMES = ["10:00", "10:30", "11:00"];
+  const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
   const SERVICES = {
     "Pregnancy check-up": ["pregnan", "anc", "antenatal", "month", "నెల", "garbh", "prega", "checkup", "check-up", "కడుపు"],
@@ -168,26 +171,155 @@
     });
     return best;
   }
-  function whenSpoken(iso, lang) {
-    const d = new Date(iso);
-    const days = {
-      te: ["ఆదివారం", "సోమవారం", "మంగళవారం", "బుధవారం", "గురువారం", "శుక్రవారం", "శనివారం"],
-      hi: ["रविवार", "सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार"],
-      en: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-    };
-    const mon = { te: "డిసెంబర్", hi: "दिसंबर", en: "December" };
-    const day = days[lang] ? days[lang][d.getDay()] : days.en[d.getDay()];
-    const date = d.getDate();
-    let h = d.getHours(), m = d.getMinutes();
-    const am = h < 12;
-    const h12 = h % 12 || 12;
-    const mm = m === 0 ? "" : ":" + String(m).padStart(2, "0");
-    if (lang === "te") return day + " " + mon.te + " " + date + " ఉదయం " + h12 + (m ? ":" + String(m).padStart(2, "0") : "") + " గంటలకి";
-    if (lang === "hi") return day + " " + date + " " + mon.hi + " सुबह " + h12 + (m ? ":" + String(m).padStart(2, "0") : "") + " बजे";
-    return day + " " + date + " " + mon.en + " at " + h12 + mm + (am ? " AM" : " PM");
+  function pad2(n) { return String(n).padStart(2, "0"); }
+  function currentNow() {
+    if (typeof root !== "undefined" && root.__PRIYA_NOW) return new Date(root.__PRIYA_NOW);
+    return new Date();
   }
-  function offerList(lang) {
-    return SLOTS.map((s) => whenSpoken(s, lang)).join(lang === "en" ? ", " : ", ");
+  function istParts(now) {
+    const d = now instanceof Date ? now : (now ? new Date(now) : currentNow());
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: IST,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+      weekday: "short"
+    }).formatToParts(d);
+    const get = (t) => {
+      const row = parts.find((x) => x.type === t);
+      return row ? row.value : "";
+    };
+    let hour = parseInt(get("hour"), 10);
+    if (hour === 24) hour = 0;
+    return {
+      year: parseInt(get("year"), 10),
+      month: parseInt(get("month"), 10),
+      day: parseInt(get("day"), 10),
+      hour: hour,
+      minute: parseInt(get("minute"), 10),
+      weekday: get("weekday")
+    };
+  }
+  function parseIST(iso) {
+    const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+    if (!m) return new Date(iso);
+    return new Date(m[1] + "-" + m[2] + "-" + m[3] + "T" + m[4] + ":" + m[5] + ":00+05:30");
+  }
+  function isoIST(y, mo, d, hm) {
+    return y + "-" + pad2(mo) + "-" + pad2(d) + "T" + hm;
+  }
+  function addDaysYmd(p, n) {
+    const utc = new Date(Date.UTC(p.year, p.month - 1, p.day + n));
+    return { year: utc.getUTCFullYear(), month: utc.getUTCMonth() + 1, day: utc.getUTCDate() };
+  }
+  function weekdayShort(p) {
+    return WEEKDAY_SHORT[new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay()];
+  }
+  function isClosedDay(p, clinic) {
+    const closed = (clinic && clinic.hours && clinic.hours.closed_days) || ["Sun"];
+    return closed.indexOf(weekdayShort(p)) >= 0;
+  }
+  function parseHM(s) {
+    const bits = String(s || "20:00").split(":");
+    return parseInt(bits[0], 10) * 60 + parseInt(bits[1] || "0", 10);
+  }
+  function laterTimesToday(p, clinic) {
+    const hours = (clinic && clinic.hours) || { open: "10:00", close: "20:00" };
+    const open = parseHM(hours.open);
+    const close = parseHM(hours.close);
+    let mins = Math.floor((p.hour * 60 + p.minute) / 30) * 30 + 30;
+    if (mins < open) mins = open;
+    const times = [];
+    while (times.length < 3 && mins < close) {
+      times.push(pad2(Math.floor(mins / 60)) + ":" + pad2(mins % 60));
+      mins += 30;
+    }
+    return times;
+  }
+  function sampleSlots(now, clinic) {
+    const p = istParts(now || currentNow());
+    const c = clinic || CLINIC;
+    let day = { year: p.year, month: p.month, day: p.day };
+    let times = null;
+    if (!isClosedDay(day, c) && p.hour < SLOT_CUTOFF_HOUR) {
+      times = laterTimesToday(p, c);
+      if (times.length < 3) times = null;
+    }
+    if (!times) {
+      day = addDaysYmd(day, 1);
+      while (isClosedDay(day, c)) day = addDaysYmd(day, 1);
+      times = DEFAULT_NEXT_TIMES.slice();
+    }
+    return times.map((t) => isoIST(day.year, day.month, day.day, t));
+  }
+  function shiftToToday(ts, sampleNow, visitorNow) {
+    const src = String(ts || "").match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+    if (!src || !sampleNow) return ts;
+    const sample = istParts(parseIST(sampleNow));
+    const visitor = istParts(visitorNow || currentNow());
+    const delta = Math.round(
+      (Date.UTC(visitor.year, visitor.month - 1, visitor.day) -
+        Date.UTC(sample.year, sample.month - 1, sample.day)) / 86400000
+    );
+    const moved = addDaysYmd({ year: +src[1], month: +src[2], day: +src[3] }, delta);
+    return isoIST(moved.year, moved.month, moved.day, src[4] + ":" + src[5]);
+  }
+  function formatTime12(p) {
+    const h12 = p.hour % 12 || 12;
+    return h12 + ":" + pad2(p.minute) + " " + (p.hour < 12 ? "AM" : "PM");
+  }
+  function dayhm(ts, sampleNow, visitorNow) {
+    const iso = sampleNow ? shiftToToday(ts, sampleNow, visitorNow) : ts;
+    const p = istParts(parseIST(iso));
+    const today = istParts(visitorNow || currentNow());
+    const diff = Math.round(
+      (Date.UTC(p.year, p.month - 1, p.day) - Date.UTC(today.year, today.month - 1, today.day)) / 86400000
+    );
+    const time = formatTime12(p);
+    if (diff === 0) return "today " + time;
+    if (diff === -1) return "yesterday " + time;
+    if (diff === 1) return "tomorrow " + time;
+    const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][p.month - 1];
+    return WEEKDAY_SHORT[new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay()] + " " + p.day + " " + mon + ", " + time;
+  }
+  function sampleNowLabel(sampleNow, visitorNow) {
+    const p = istParts(parseIST(shiftToToday(sampleNow, sampleNow, visitorNow)));
+    const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][p.month - 1];
+    const w = WEEKDAY_SHORT[new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay()];
+    return w + " " + p.day + " " + mon + " " + p.year + ", " + formatTime12(p) + " IST (sample clock)";
+  }
+  const DAYS = {
+    te: ["ఆదివారం", "సోమవారం", "మంగళవారం", "బుధవారం", "గురువారం", "శుక్రవారం", "శనివారం"],
+    hi: ["रविवार", "सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार"],
+    en: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+  };
+  const MONTHS = {
+    te: ["జనవరి", "ఫిబ్రవరి", "మార్చి", "ఏప్రిల్", "మే", "జూన్", "జూలై", "ఆగస్టు", "సెప్టెంబర్", "అక్టోబర్", "నవంబర్", "డిసెంబర్"],
+    hi: ["जनवरी", "फरवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"],
+    en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+  };
+  function dayPartWord(h, lang) {
+    if (h < 12) return lang === "te" ? "ఉదయం" : lang === "hi" ? "सुबह" : "AM";
+    if (h < 16) return lang === "te" ? "మధ్యాహ్నం" : lang === "hi" ? "दोपहर" : "PM";
+    return lang === "te" ? "సాయంత్రం" : lang === "hi" ? "शाम" : "PM";
+  }
+  function whenSpoken(iso, lang) {
+    const p = istParts(parseIST(iso));
+    const di = new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay();
+    const day = (DAYS[lang] || DAYS.en)[di];
+    const mon = (MONTHS[lang] || MONTHS.en)[p.month - 1];
+    const h12 = p.hour % 12 || 12;
+    const mm = p.minute === 0 ? "" : ":" + pad2(p.minute);
+    const part = dayPartWord(p.hour, lang);
+    if (lang === "te") return day + " " + mon + " " + p.day + " " + part + " " + h12 + (p.minute ? ":" + pad2(p.minute) : "") + " గంటలకి";
+    if (lang === "hi") return day + " " + p.day + " " + mon + " " + part + " " + h12 + (p.minute ? ":" + pad2(p.minute) : "") + " बजे";
+    return day + " " + p.day + " " + mon + " at " + h12 + mm + " " + part;
+  }
+  function offerList(lang, slots) {
+    return (slots || sampleSlots()).map((s) => whenSpoken(s, lang)).join(", ");
   }
   function pickSlot(text, offered) {
     const t = (text || "").toLowerCase();
@@ -197,9 +329,9 @@
       const h = parseInt((hm || ho)[1], 10);
       const mi = hm ? parseInt(hm[2], 10) : 0;
       for (let i = 0; i < offered.length; i++) {
-        const d = new Date(offered[i]);
-        const hour12 = d.getHours() % 12 || 12;
-        if (d.getMinutes() === mi && (d.getHours() === h || d.getHours() === h + 12 || hour12 === h)) return offered[i];
+        const p = istParts(parseIST(offered[i]));
+        const hour12 = p.hour % 12 || 12;
+        if (p.minute === mi && (p.hour === h || p.hour === h + 12 || hour12 === h)) return offered[i];
       }
     }
     for (let i = 0; i < ORD_WORDS.length; i++) {
@@ -227,7 +359,7 @@
     this.clinic = opts.clinic || CLINIC;
     this.lang = opts.lang || "te";
     this.afterHours = opts.afterHours !== false;
-    this.slots = (opts.slots || SLOTS).slice();
+    this.slots = (opts.slots || sampleSlots(opts.now, this.clinic)).slice();
     this.state = "idle";
     this.outcome = null;
     this.events = [];
@@ -255,7 +387,7 @@
   Receptionist.prototype._offer = function () {
     this.state = "await_slot";
     this.events.push("booking_intent");
-    return say("offer", this.lang, { slots: offerList(this.lang) });
+    return say("offer", this.lang, { slots: offerList(this.lang, this.slots) });
   };
 
   Receptionist.prototype._beginBook = function (text) {
@@ -336,7 +468,14 @@
 
   const api = {
     CLINIC: CLINIC,
-    SLOTS: SLOTS,
+    sampleSlots: sampleSlots,
+    whenSpoken: whenSpoken,
+    istParts: istParts,
+    parseIST: parseIST,
+    shiftToToday: shiftToToday,
+    dayhm: dayhm,
+    sampleNowLabel: sampleNowLabel,
+    get SLOTS() { return sampleSlots(); },
     Receptionist: Receptionist,
     detect: detect,
     detectService: detectService,

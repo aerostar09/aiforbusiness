@@ -9,7 +9,7 @@ sel.onchange = () => { cur = sel.value; filter = "all"; history.replaceState(nul
 function ticketCard(t) {
   const st = statusOf(t);
   const em = t.outcome === "emergency_redirect";
-  const appt = t.appointment ? `<div class="small" style="margin-top:4px">📅 ${esc(t.appointment.when)} · ${esc(t.appointment.service)} · ${esc(t.appointment.name)}</div>` : "";
+  const appt = t.appointment ? `<div class="small" style="margin-top:4px">📅 ${esc(t.appointment.start ? dayhm(t.appointment.start) : t.appointment.when)} · ${esc(t.appointment.service)} · ${esc(t.appointment.name)}</div>` : "";
   const acts = st === "opted_out" ? `<div class="small mute acts">🔒 Caller asked not to be called. No callback.</div>` :
     `<div class="row acts">${["called_back", "booked", "no_answer"].filter(s => s !== st).map(s => `<button class="btn alt sm" data-id="${t.id}" data-st="${s}">Mark ${STATUS[s].toLowerCase()}</button>`).join("")}</div>`;
   const hist = t.history.map(h => `<li>${dayhm(h.ts)} · ${esc(h.by)}: ${esc(h.note)}</li>`).join("") +
@@ -48,7 +48,7 @@ function render() {
 
   const ap = P.appointments.filter(a => a.clinic === cur);
   $("#appts").innerHTML = `<div class="table-wrap"><table><tr><th>When</th><th>Patient · visit</th><th>Booked by</th></tr>${ap.map(a =>
-    `<tr><td>${esc(a.when)}<br>${a.status === "completed" ? '<span class="pill st-opted_out">Visit time passed</span>' : '<span class="pill st-booked">Booked</span>'}</td><td>${esc(a.name)}<br><span class="small mute">${esc(a.service)}</span></td><td class="small">${a.source.startsWith("Priya") ? "🤖 " : ""}${esc(a.source)}</td></tr>`).join("")}</table></div>`;
+    `<tr><td>${esc(a.start ? dayhm(a.start) : a.when)}<br>${a.status === "completed" ? '<span class="pill st-opted_out">Visit time passed</span>' : '<span class="pill st-booked">Booked</span>'}</td><td>${esc(a.name)}<br><span class="small mute">${esc(a.service)}</span></td><td class="small">${a.source.startsWith("Priya") ? "🤖 " : ""}${esc(a.source)}</td></tr>`).join("")}</table></div>`;
 
   const ah = ts.filter(t => t.after_hours);
   $("#ah").innerHTML = `<div class="table-wrap"><table><tr><th>Call</th><th>What happened</th><th>Status</th></tr>${ah.map(t =>
